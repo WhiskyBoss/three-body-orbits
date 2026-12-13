@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>三體週期軌道 — Periodic Three-Body Choreographies</title>
+<style>
+:root{--bg:#0b0f1a;--panel:#141a2a;--ink:#e8ecf6;--muted:#9aa5bd;--acc:#ffd166;--acc2:#6ee7ff;--line:#28324a}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header,main,footer{max-width:1060px;margin:0 auto;padding:16px}
+h1{font-size:1.6rem;margin:.2em 0}.sub{color:var(--muted);margin:.2em 0 1em}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:860px){.grid{grid-template-columns:1.6fr 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+canvas{width:100%;height:auto;display:block;background:#070a12;border-radius:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+button{background:#1d2740;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font-size:.95rem;cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--acc);outline:none}
+button.primary{background:var(--acc);color:#241a02;font-weight:700;border-color:transparent}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+label{display:block;font-size:.9rem;color:var(--muted);margin:10px 0 2px}
+label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range],select{width:100%;accent-color:var(--acc)}
+select{background:#1d2740;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px}
+.stat{background:#070a12;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat .k{font-size:.78rem;color:var(--muted)}.stat .v{font-size:1.02rem;font-variant-numeric:tabular-nums}
+.note{font-size:.86rem;color:var(--muted)}footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line)}
+code{color:var(--acc2)}
+</style>
+</head>
+<body>
+<header>
+<h1>✨ 三體週期軌道</h1>
+<p class="sub">三顆等質量恆星沿著同一條曲線輪流追逐——「編舞軌道」（choreography）。以牛頓萬有引力 N 體方程式即時積分（G = 1、m = 1 的無因次單位），不是預錄動畫。</p>
+</header>
+<main>
+<div class="grid">
+<section class="card" aria-label="模擬畫面">
+<canvas id="board" width="720" height="560" role="img" aria-label="三體軌道與軌跡畫布"></canvas>
+<div class="row">
+<button id="btnPlay" class="primary" type="button">⏸ 暫停</button>
+<button id="btnReset" type="button">↺ 重置軌道</button>
+<button id="btnPerturb" type="button">💥 微擾（破壞週期性）</button>
+</div>
+<div class="row" role="group" aria-label="週期軌道預設">
+<button type="button" data-preset="figure8">∞ 8 字形（Chenciner–Montgomery）</button>
+<button type="button" data-preset="butterfly">🦋 蝴蝶 I</button>
+<button type="button" data-preset="moth">🦟 飛蛾 I</button>
+<button type="button" data-preset="yinyang">☯ 陰陽 I</button>
+<button type="button" data-preset="goggles">🥽 護目鏡</button>
+<button type="button" data-preset="pythagoras">📐 畢氏三體（非週期）</button>
+</div>
+<div class="stats">
+<div class="stat"><div class="k">模擬時間 t</div><div class="v" id="stTime">0.00</div></div>
+<div class="stat"><div class="k">週期進度 t / T</div><div class="v" id="stPeriod">—</div></div>
+<div class="stat"><div class="k">總能量 E</div><div class="v" id="stEnergy">—</div></div>
+<div class="stat"><div class="k">能量漂移 ΔE/E₀</div><div class="v" id="stDrift">—</div></div>
+<div class="stat"><div class="k">總動量 |p|</div><div class="v" id="stMomentum">—</div></div>
+<div class="stat"><div class="k">角動量 Lz</div><div class="v" id="stAngular">—</div></div>
+<div class="stat"><div class="k">最小星間距離</div><div class="v" id="stMinDist">—</div></div>
+<div class="stat"><div class="k">與初始位置距離（星 1）</div><div class="v" id="stReturn">—</div></div>
+</div>
+<p class="note" id="presetNote"></p>
+</section>
+<section class="card" aria-label="控制面板">
+<h2 style="margin-top:0">參數</h2>
+<label for="selIntegrator">積分器</label>
+<select id="selIntegrator">
+<option value="rk4" selected>RK4（四階 Runge–Kutta）</option>
+<option value="leapfrog">Leapfrog（蛙跳，辛積分器）</option>
+</select>
+<label for="rngSpeed">播放速度 <b id="valSpeed"></b></label>
+<input id="rngSpeed" type="range" min="0.1" max="4" step="0.1" value="1">
+<label for="rngTrail">軌跡長度（點） <b id="valTrail"></b></label>
+<input id="rngTrail" type="range" min="0" max="3000" step="100" value="1600">
+<label for="rngZoom">縮放 <b id="valZoom"></b></label>
+<input id="rngZoom" type="range" min="0.4" max="2.5" step="0.1" value="1">
+<label for="rngPerturb">微擾強度（速度擾動） <b id="valPerturb"></b></label>
+<input id="rngPerturb" type="range" min="-4" max="-1" step="0.5" value="-2.5">
+<p class="note">畫面固定在<strong>質心參考系</strong>（十字標記為質心）。總動量初始為零且應守恆；角動量在編舞軌道中為零（這正是它們存在的必要條件之一）。</p>
+<h3>初始條件來源</h3>
+<p class="note">8 字形採 Chenciner–Montgomery（2000）高精度初始條件；蝴蝶／飛蛾／陰陽／護目鏡採 Šuvakov–Dmitrašinović（2013）發表的近似值（小數點後約 5 位），因此標示為<strong>近似／近週期</strong>：長時間後會逐漸漂移、甚至解體，這是初始條件精度與軌道穩定性的真實表現，不是程式錯誤。畢氏三體（質量 3、4、5）為經典混沌散射範例，非週期。</p>
+<p class="note">積分步長上限 <code>dt = 0.001</code>（無因次時間），近距離遭遇時自動細分步長（局部步長 ∝ 最近星距<sup>3/2</sup>，蝴蝶／陰陽軌道最近僅約 0.01，固定步長會直接爆掉）；能量漂移讀數可即時檢驗積分品質。Leapfrog 為辛積分器，長期能量誤差有界但相位誤差較大。</p>
+</section>
+</div>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為教育用途的物理模擬，採無因次單位（G = 1、等質量）與牛頓重力模型，未含相對論效應、潮汐或碰撞合併。除 8 字形外，各預設初始條件為文獻近似值，軌道僅近週期；數值積分誤差會隨時間累積，長時間行為僅具定性意義。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- core math (pure, testable) ----------
+   State: flat array [x0,y0,vx0,vy0, x1,y1,vx1,vy1, x2,y2,vx2,vy2], G=1. */
+var G=1,DT=0.001;
+function accelerations(pos,masses){
+  var n=masses.length,acc=[],i,j;
+  for(i=0;i<n;i++)acc.push([0,0]);
+  for(i=0;i<n;i++)for(j=0;j<n;j++){
+    if(i===j)continue;
+    var dx=pos[j][0]-pos[i][0],dy=pos[j][1]-pos[i][1];
+    var r2=dx*dx+dy*dy,r=Math.sqrt(r2);
+    var f=G*masses[j]/(r2*r);
+    acc[i][0]+=f*dx;acc[i][1]+=f*dy;
+  }
+  return acc;
+}
+function derivs(s,masses){
+  var n=masses.length,pos=[],i;
+  for(i=0;i<n;i++)pos.push([s[4*i],s[4*i+1]]);
+  var acc=accelerations(pos,masses),out=new Array(4*n);
+  for(i=0;i<n;i++){out[4*i]=s[4*i+2];out[4*i+1]=s[4*i+3];out[4*i+2]=acc[i][0];out[4*i+3]=acc[i][1];}
+  return out;
+}
+function rk4Step(s,masses,dt){
+  dt=dt||DT;var n=s.length,i,s2=[],s3=[],s4=[];
+  var k1=derivs(s,masses);
+  for(i=0;i<n;i++)s2[i]=s[i]+0.5*dt*k1[i];
+  var k2=derivs(s2,masses);
+  for(i=0;i<n;i++)s3[i]=s[i]+0.5*dt*k2[i];
+  var k3=derivs(s3,masses);
+  for(i=0;i<n;i++)s4[i]=s[i]+dt*k3[i];
+  var k4=derivs(s4,masses),out=[];
+  for(i=0;i<n;i++)out[i]=s[i]+dt/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]);
+  return out;
+}
+function leapfrogStep(s,masses,dt){
+  dt=dt||DT;var n=masses.length,pos=[],i,out=s.slice();
+  for(i=0;i<n;i++)pos.push([s[4*i],s[4*i+1]]);
+  var a0=accelerations(pos,masses);
+  for(i=0;i<n;i++){
+    out[4*i+2]+=0.5*dt*a0[i][0];out[4*i+3]+=0.5*dt*a0[i][1];
+    out[4*i]+=dt*out[4*i+2];out[4*i+1]+=dt*out[4*i+3];
+  }
+  for(i=0;i<n;i++)pos[i]=[out[4*i],out[4*i+1]];
+  var a1=accelerations(pos,masses);
+  for(i=0;i<n;i++){out[4*i+2]+=0.5*dt*a1[i][0];out[4*i+3]+=0.5*dt*a1[i][1];}
+  return out;
+}
+function step(s,masses,dt,integrator){
+  return integrator==="leapfrog"?leapfrogStep(s,masses,dt):rk4Step(s,masses,dt);
+}
+function totalEnergy(s,masses){
+  var n=masses.length,e=0,i,j;
+  for(i=0;i<n;i++)e+=0.5*masses[i]*(s[4*i+2]*s[4*i+2]+s[4*i+3]*s[4*i+3]);
+  for(i=0;i<n;i++)for(j=i+1;j<n;j++){
+    var dx=s[4*j]-s[4*i],dy=s[4*j+1]-s[4*i+1];
+    e-=G*masses[i]*masses[j]/Math.sqrt(dx*dx+dy*dy);
+  }
+  return e;
+}
+function totalMomentum(s,masses){
+  var px=0,py=0;
+  for(var i=0;i<masses.length;i++){px+=masses[i]*s[4*i+2];py+=masses[i]*s[4*i+3];}
+  return {x:px,y:py,mag:Math.hypot(px,py)};
+}
+function angularMomentum(s,masses){
+  var L=0;
+  for(var i=0;i<masses.length;i++)L+=masses[i]*(s[4*i]*s[4*i+3]-s[4*i+1]*s[4*i+2]);
+  return L;
+}
+function centerOfMass(s,masses){
+  var M=0,x=0,y=0;
+  for(var i=0;i<masses.length;i++){M+=masses[i];x+=masses[i]*s[4*i];y+=masses[i]*s[4*i+1];}
+  return {x:x/M,y:y/M};
+}
+function minPairDistance(s,masses){
+  var m=Infinity;
+  for(var i=0;i<masses.length;i++)for(var j=i+1;j<masses.length;j++){
+    var d=Math.hypot(s[4*j]-s[4*i],s[4*j+1]-s[4*i+1]);
+    if(d<m)m=d;
+  }
+  return m;
+}
+/* Adaptive substepping: butterfly/yin-yang/goggles pass within ~0.01 of each
+   other; a fixed dt=0.001 explodes there. Local step ~ 0.05*dmin^1.5
+   (free-fall timescale of the closest pair), capped at dtMax. */
+function adaptiveStep(s,masses,dtMax,integrator){
+  var remaining=dtMax,guard=0;
+  while(remaining>1e-12&&guard<200000){
+    var md=minPairDistance(s,masses);
+    var h=Math.min(remaining,Math.max(1e-7,0.05*Math.pow(md,1.5)));
+    s=step(s,masses,h,integrator);
+    remaining-=h;guard++;
+  }
+  return s;
+}
+function simulate(s0,masses,seconds,dt,integrator){
+  dt=dt||DT;var s=s0.slice(),n=Math.round(seconds/dt);
+  for(var i=0;i<n;i++)s=adaptiveStep(s,masses,dt,integrator);
+  return s;
+}
+/* Choreography initial conditions: bodies at (-1,0),(1,0),(0,0),
+   v1=v2=(vx,vy), v3=(-2vx,-2vy)  => zero momentum & angular momentum. */
+function choreography(vx,vy){
+  return [-1,0,vx,vy, 1,0,vx,vy, 0,0,-2*vx,-2*vy];
+}
+var PRESETS={
+  figure8:{label:"8 字形",period:6.32591398,exact:true,masses:[1,1,1],
+    state:[0.97000436,-0.24308753,0.4662036850,0.4323657300,
+           -0.97000436,0.24308753,0.4662036850,0.4323657300,
+           0,0,-0.93240737,-0.86473146],
+    note:"Chenciner–Montgomery 8 字形：高精度初始條件，週期 T ≈ 6.3259。三顆星沿同一條 8 字曲線輪流追逐，間隔 T/3。"},
+  butterfly:{label:"蝴蝶 I",period:6.23564136,exact:false,masses:[1,1,1],
+    state:choreography(0.30689,0.12551),
+    note:"蝴蝶 I（Šuvakov–Dmitrašinović）：初始速度為文獻近似值（約 5 位小數），近週期，T ≈ 6.236，長時間會漂移。"},
+  moth:{label:"飛蛾 I",period:14.8939,exact:false,masses:[1,1,1],
+    state:choreography(0.46444,0.39606),
+    note:"飛蛾 I：近似初始條件，近週期，T ≈ 14.89。軌道較複雜、近距離遭遇多，對精度敏感。"},
+  yinyang:{label:"陰陽 I",period:17.328,exact:false,masses:[1,1,1],
+    state:choreography(0.51394,0.30474),
+    note:"陰陽 I（yin-yang）：近似初始條件，近週期，T ≈ 17.33，形狀如太極雙魚。"},
+  goggles:{label:"護目鏡",period:10.4668,exact:false,masses:[1,1,1],
+    state:choreography(0.08330,0.12789),
+    note:"護目鏡（goggles）：近似初始條件，近週期，T ≈ 10.47，兩側各有一個小環。"},
+  pythagoras:{label:"畢氏三體",period:null,exact:false,masses:[3,4,5],
+    state:[1,3,0,0, -2,-1,0,0, 1,-1,0,0],
+    note:"畢氏三體（質量 3、4、5，靜止釋放）：非週期混沌散射，最終通常一顆被彈出、另兩顆成雙星。近距離遭遇時能量漂移會變大——這正是固定步長積分的極限。"}
+};
+var COLORS=["#ffd166","#6ee7ff","#ff8fab"];
+
+/* ---------- UI state ---------- */
+var state={preset:"figure8",s:PRESETS.figure8.state.slice(),masses:[1,1,1],
+  time:0,playing:true,speed:1,trail:1600,zoom:1,integrator:"rk4",
+  perturbLog:-2.5,trails:[[],[],[]],e0:0,initial:null,perturbed:false};
+function reset(){
+  var pr=PRESETS[state.preset];
+  state.s=pr.state.slice();state.masses=pr.masses.slice();
+  state.initial=pr.state.slice();state.time=0;state.perturbed=false;
+  state.trails=[[],[],[]];
+  state.e0=totalEnergy(state.s,state.masses);
+}
+function applyPreset(name){
+  if(!PRESETS[name])throw new Error("unknown preset: "+name);
+  state.preset=name;reset();syncPresetButtons();draw();renderStats();
+  var note=document.getElementById("presetNote");
+  if(note)note.textContent=PRESETS[name].note;
+  return PRESETS[name];
+}
+function perturb(amount){
+  var a=(amount==null?Math.pow(10,state.perturbLog):amount);
+  state.s[2]+=a;state.s[3]+=a*0.7; /* kick body 1 velocity */
+  state.perturbed=true;
+  state.e0=totalEnergy(state.s,state.masses);
+  return a;
+}
+function stepOnce(dt){
+  state.s=adaptiveStep(state.s,state.masses,dt||DT,state.integrator);
+  state.time+=(dt||DT);
+  return state.s;
+}
+
+/* ---------- DOM ---------- */
+var $=function(id){return document.getElementById(id);};
+var canvas=$("board"),ctx=null;
+try{ctx=canvas&&canvas.getContext?canvas.getContext("2d"):null;}catch(e){ctx=null;}
+function fmt(x,n){return isFinite(x)?x.toFixed(n==null?3:n):"—";}
+function syncPresetButtons(){
+  Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"),function(b){
+    b.setAttribute("aria-pressed",b.getAttribute("data-preset")===state.preset?"true":"false");
+  });
+}
+function syncLabels(){
+  var set=function(id,t){var e=$(id);if(e)e.textContent=t;};
+  set("valSpeed","×"+fmt(state.speed,1));
+  set("valTrail",state.trail+" 點");
+  set("valZoom","×"+fmt(state.zoom,1));
+  set("valPerturb","10^"+state.perturbLog);
+}
+function renderStats(){
+  var set=function(id,t){var e=$(id);if(e)e.textContent=t;};
+  var pr=PRESETS[state.preset];
+  set("stTime",fmt(state.time,2));
+  set("stPeriod",pr.period?fmt((state.time%pr.period)/pr.period*100,1)+" %（T≈"+pr.period+"）":"非週期");
+  var e=totalEnergy(state.s,state.masses);
+  set("stEnergy",fmt(e,5));
+  set("stDrift",state.e0!==0?((e-state.e0)/Math.abs(state.e0)*100).toExponential(2)+" %":"—");
+  set("stMomentum",totalMomentum(state.s,state.masses).mag.toExponential(2));
+  set("stAngular",fmt(angularMomentum(state.s,state.masses),5));
+  set("stMinDist",fmt(minPairDistance(state.s,state.masses),3));
+  set("stReturn",fmt(Math.hypot(state.s[0]-state.initial[0],state.s[1]-state.initial[1]),4)
+    +(state.perturbed?"（已微擾）":""));
+}
+function draw(){
+  if(!ctx)return;
+  var W=canvas.width,H=canvas.height,cx=W/2,cy=H/2;
+  var scale=Math.min(W,H)*0.30*state.zoom;
+  var com=centerOfMass(state.s,state.masses);
+  ctx.fillStyle="#070a12";ctx.fillRect(0,0,W,H);
+  /* faint stars */
+  ctx.fillStyle="rgba(255,255,255,0.35)";
+  for(var k=0;k<70;k++){
+    var sx=(k*137.5)%W,sy=(k*89.3)%H;
+    ctx.fillRect(sx,sy,1.4,1.4);
+  }
+  /* COM cross */
+  ctx.strokeStyle="#3a4a6b";ctx.beginPath();
+  ctx.moveTo(cx-9,cy);ctx.lineTo(cx+9,cy);ctx.moveTo(cx,cy-9);ctx.lineTo(cx,cy+9);ctx.stroke();
+  for(var i=0;i<3;i++){
+    var tr=state.trails[i];
+    if(tr.length>1){
+      ctx.strokeStyle=COLORS[i];ctx.globalAlpha=0.6;ctx.lineWidth=1.5;ctx.beginPath();
+      for(var j=0;j<tr.length;j++){
+        var px=cx+(tr[j].x-com.x)*scale,py=cy-(tr[j].y-com.y)*scale;
+        if(j===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+      }
+      ctx.stroke();ctx.globalAlpha=1;
+    }
+    var bx=cx+(state.s[4*i]-com.x)*scale,by=cy-(state.s[4*i+1]-com.y)*scale;
+    var r=5+2*Math.sqrt(state.masses[i]);
+    var grad=ctx.createRadialGradient(bx,by,0,bx,by,r*2.6);
+    grad.addColorStop(0,COLORS[i]);grad.addColorStop(1,"rgba(0,0,0,0)");
+    ctx.fillStyle=grad;ctx.beginPath();ctx.arc(bx,by,r*2.6,0,6.2832);ctx.fill();
+    ctx.fillStyle=COLORS[i];ctx.beginPath();ctx.arc(bx,by,r,0,6.2832);ctx.fill();
+  }
+}
+var lastTs=null,acc=0;
+function frame(ts){
+  if(lastTs==null)lastTs=ts;
+  var elapsed=Math.min(0.05,(ts-lastTs)/1000);lastTs=ts;
+  if(state.playing){
+    acc+=elapsed*state.speed*0.9; /* sim-seconds per real second at x1 */
+    var steps=0;
+    while(acc>=DT&&steps<3000){stepOnce(DT);acc-=DT;steps++;}
+    for(var i=0;i<3;i++){
+      state.trails[i].push({x:state.s[4*i],y:state.s[4*i+1]});
+      while(state.trails[i].length>state.trail)state.trails[i].shift();
+    }
+    draw();renderStats();
+  }
+  if(typeof requestAnimationFrame!=="undefined")requestAnimationFrame(frame);
+}
+function bind(id,fn){var el=$(id);if(el)el.addEventListener("input",function(){fn(parseFloat(el.value));syncLabels();});}
+bind("rngSpeed",function(v){state.speed=v;});
+bind("rngTrail",function(v){state.trail=Math.round(v);});
+bind("rngZoom",function(v){state.zoom=v;draw();});
+bind("rngPerturb",function(v){state.perturbLog=v;});
+var sel=$("selIntegrator");
+if(sel)sel.addEventListener("change",function(){state.integrator=sel.value;});
+var btnPlay=$("btnPlay");
+if(btnPlay)btnPlay.addEventListener("click",function(){
+  state.playing=!state.playing;
+  btnPlay.textContent=state.playing?"⏸ 暫停":"▶ 播放";
+});
+var btnReset=$("btnReset");
+if(btnReset)btnReset.addEventListener("click",function(){reset();draw();renderStats();});
+var btnPerturb=$("btnPerturb");
+if(btnPerturb)btnPerturb.addEventListener("click",function(){perturb();renderStats();});
+Array.prototype.forEach.call(document.querySelectorAll("[data-preset]"),function(b){
+  b.addEventListener("click",function(){applyPreset(b.getAttribute("data-preset"));});
+});
+reset();syncPresetButtons();syncLabels();
+var noteEl=$("presetNote");if(noteEl)noteEl.textContent=PRESETS.figure8.note;
+draw();renderStats();
+if(typeof requestAnimationFrame!=="undefined")requestAnimationFrame(frame);
+
+window.__app={G:G,DT:DT,PRESETS:PRESETS,accelerations:accelerations,derivs:derivs,
+  rk4Step:rk4Step,leapfrogStep:leapfrogStep,step:step,adaptiveStep:adaptiveStep,totalEnergy:totalEnergy,
+  totalMomentum:totalMomentum,angularMomentum:angularMomentum,centerOfMass:centerOfMass,
+  minPairDistance:minPairDistance,simulate:simulate,choreography:choreography,
+  state:state,reset:reset,applyPreset:applyPreset,perturb:perturb,stepOnce:stepOnce};
+</script>
+</body>
+</html>
